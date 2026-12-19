@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Design Board</title>
+<meta name="claude:search" content="A diagram editor for system design, like a small Excalidraw or draw.io. Drag boxes such as Client, Server, Database, Cache and Load Balancer onto a board, join them with arrows, and get a score with tips from a Check design button. Includes ready-made templates.">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; background: #f1f5f9; }
+  body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden; }
+
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #0f172a; color: #fff; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0 10px 0 0; white-space: nowrap; }
+  header h1 span { color: #38bdf8; }
+  header select { max-width: 190px; }
+  header input#designName { background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 6px; padding: 6px 8px; width: 200px; font-size: 13px; }
+  header .sep { width: 1px; height: 26px; background: #334155; margin: 0 2px; }
+  button, select { font: inherit; font-size: 13px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; padding: 6px 10px; cursor: pointer; }
+  header button, header select { background: #1e293b; color: #e2e8f0; border-color: #334155; }
+  header button:hover, header select:hover { background: #334155; }
+  header button.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+  header button.primary { background: #16a34a; border-color: #16a34a; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  .layout { display: grid; grid-template-columns: 190px 1fr 290px; min-height: 0; }
+
+  #palette { background: #fff; border-right: 1px solid #e2e8f0; padding: 10px; overflow-y: auto; }
+  #palette h2, #side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #64748b; margin: 4px 0 8px; }
+  .pitem { display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin-bottom: 6px; border-radius: 8px; border: 1px solid #e2e8f0; cursor: grab; user-select: none; font-size: 13px; background: #fff; }
+  .pitem:hover { border-color: #2563eb; background: #eff6ff; }
+  .pitem .ic { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; font-size: 15px; border: 1.5px solid; }
+  #palette .hint { font-size: 12px; color: #64748b; line-height: 1.4; }
+
+  main { position: relative; min-height: 0; overflow: hidden; }
+  #board { width: 100%; height: 100%; display: block; touch-action: none; background-color: #f8fafc;
+           background-image: radial-gradient(#cbd5e1 1px, transparent 1px); }
+  #board.connect { cursor: crosshair; }
+  #board.panning { cursor: grabbing; }
+  [data-node] { cursor: move; }
+  #board.connect [data-node] { cursor: crosshair; }
+  [data-node].sel .shape { stroke-width: 3.5; }
+  [data-node].from .shape { stroke-width: 4; stroke-dasharray: 6 3; }
+  .port { opacity: .35; cursor: crosshair; }
+  [data-node]:hover .port, [data-node].sel .port { opacity: 1; }
+  [data-edge] { cursor: pointer; }
+  [data-edge].sel .line { stroke: #2563eb; stroke-width: 3; }
+  #emptyHint { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: #94a3b8; font-size: 16px; text-align: center; line-height: 1.6; }
+  #zoomBox { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; }
+  #zoomBox button { width: 34px; padding: 6px 0; }
+  #zoomBox span { background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font-size: 12px; min-width: 52px; text-align: center; }
+  #editor { position: absolute; display: none; z-index: 5; font: 14px "Segoe UI", Arial, sans-serif; padding: 5px 7px; border: 2px solid #2563eb; border-radius: 6px; outline: none; min-width: 160px; }
+
+  #side { background: #fff; border-left: 1px solid #e2e8f0; padding: 12px; overflow-y: auto; font-size: 13px; line-height: 1.45; }
+  #side .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+  #side label { display: block; font-size: 12px; color: #64748b; margin: 8px 0 3px; }
+  #side input[type=text] { width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; }
+  #side .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  #side .muted { color: #64748b; }
+  #side ul { padding-left: 18px; margin: 6px 0; }
+  .stat { display: inline-block; background: #f1f5f9; border-radius: 6px; padding: 3px 8px; margin: 2px 4px 2px 0; }
+  .issue { border-radius: 8px; padding: 7px 9px; margin: 6px 0; }
+  .issue.warn { background: #fef2f2; border-left: 4px solid #dc2626; }
+  .issue.tip { background: #fffbeb; border-left: 4px solid #d97706; }
+  .issue.good { background: #f0fdf4; border-left: 4px solid #16a34a; }
+  .score { font-size: 26px; font-weight: 700; }
+
+  footer { background: #fff; border-top: 1px solid #e2e8f0; padding: 5px 12px; font-size: 12px; color: #475569; display: flex; justify-content: space-between; gap: 10px; }
+  #status b { color: #2563eb; }
+
+  #help { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: none; place-items: center; z-index: 20; }
+  #help .box { background: #fff; border-radius: 14px; max-width: 620px; width: 92%; max-height: 86vh; overflow-y: auto; padding: 20px 24px; font-size: 14px; line-height: 1.55; }
+  #help h3 { margin-top: 0; }
+  kbd { background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧩 System Design <span>Board</span></h1>
+  <input id="designName" type="text" value="My System Design" title="Name of your design">
+  <div class="sep"></div>
+  <select id="templateSel" title="Load a ready-made design">
+    <option value="">📚 Templates…</option>
+    <option value="url">URL Shortener (like bit.ly)</option>
+    <option value="chat">Chat App (like WhatsApp)</option>
+    <option value="video">Video Platform (like a video site)</option>
+  </select>
+  <button id="btnConnect" title="Click a box, then click another box to join them with an arrow">🔗 Connect</button>
+  <button id="btnDelete" title="Delete the selected item (Delete key)">🗑 Delete</button>
+  <button id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
+  <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
+  <div class="sep"></div>
+  <button id="btnCheck" class="primary" title="Get tips to improve your design">✅ Check design</button>
+  <div class="sep"></div>
+  <button id="btnSaveJson" title="Save your work as a .json file">💾 Save JSON</button>
+  <button id="btnOpenJson" title="Open a .json file you saved before">📂 Open JSON</button>
+  <button id="btnPng" title="Download the diagram as a picture">🖼 Save PNG</button>
+  <button id="btnClear" title="Remove everything">🧹 Clear</button>
+  <button id="btnHelp" title="How to use">❓ Help</button>
+  <input id="fileInput" type="file" accept=".json,application/json" hidden>
+</header>
+
+<div class="layout">
+  <aside id="palette">
+    <h2>Components</h2>
+    <div id="paletteList"></div>
+    <p class="hint">Drag a component onto the board, or just click it.<br><br>
+      To join two boxes, drag from the small <b>blue dot</b> on the right side of a box to another box.</p>
+  </aside>
+
+  <main id="mainArea">
+    <svg id="board" xmlns="http://www.w3.org/2000/svg">
+      <defs id="defs">
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+        </marker>
+      </defs>
+      <g id="world" font-family="Segoe UI, Arial, sans-serif">
+        <g id="edgesG"></g>
+        <g id="nodesG"></g>
+        <line id="ghost" stroke="#2563eb" stroke-width="2" stroke-dasharray="6 4" visibility="hidden"/>
+      </g>
+    </svg>
+    <div id="emptyHint">The board is empty.<br>Drag a component from the left,<br>or pick a design from <b>📚 Templates</b>.</div>
+    <input id="editor" type="text">
+    <div id="zoomBox">
+      <button id="zoomOut" title="Zoom out">−</button>
+      <span id="zoomVal">100%</span>
+      <button id="zoomIn" title="Zoom in">+</button>
+      <button id="zoomFit" title="Fit everything on screen" style="width:auto;padding:6px 8px">Fit</button>
+    </div>
+  </main>
+
+  <aside id="side"></aside>
+</div>
+
+<footer>
+  <div id="status">Ready.</div>
+  <div id="counts"></div>
+</footer>
+
+<div id="help">
+  <div class="box">
+    <h3>❓ How to use System Design Board</h3>
+    <ol>
+      <li><b>Add a box:</b> drag a component from the left side onto the board (or click it).</li>
+      <li><b>Move a box:</b> hold the mouse on the box and drag.</li>
+      <li><b>Join two boxes:</b> drag from the blue dot on the right of a box to another box.
+          Or press <b>🔗 Connect</b>, click the first box, then click the second box.</li>
+      <li><b>Change a name:</b> double-click a box or an arrow and type. Press <kbd>Enter</kbd>.</li>
+      <li><b>Delete:</b> click a box or arrow, then press <kbd>Delete</kbd> or the 🗑 button.</li>
+      <li><b>Move the whole board:</b> drag on an empty area. <b>Zoom:</b> mouse wheel.</li>
+      <li><b>Check design:</b> the app looks at your diagram and gives simple tips (for example "add a cache").</li>
+      <li><b>Save:</b> 💾 Save JSON keeps your work as a file. 📂 Open JSON loads it again. 🖼 Save PNG downloads a picture.</li>
+    </ol>
+    <p><b>Shortcuts:</b> <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo,
+      <kbd>Ctrl</kbd>+<kbd>D</kbd> copy a box, <kbd>Delete</kbd> remove, <kbd>Esc</kbd> stop connecting.</p>
+    <p class="muted">Your work is also kept in this browser automatically, so it is still there when you open the file again.</p>
+    <button id="helpClose">OK, got it</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= 1. Component types ================= */
+const TYPES = {
+  client:  { name: "Client",         icon: "💻", fill: "#e0f2fe", stroke: "#0284c7",
+             desc: "The user side: a web browser or a mobile app. It sends requests to the system.",
+             ex: "Chrome, Android app, iPhone app" },
+  cdn:     { name: "CDN",            icon: "🌍", fill: "#ecfccb", stroke: "#65a30d",
+             desc: "Content Delivery Network. It keeps copies of static files (images, videos, CSS) on servers near the users, so pages load fast.",
+             ex: "Cloudflare, Akamai, Amazon CloudFront" },
+  gateway: { name: "API Gateway",    icon: "🚪", fill: "#f3e8ff", stroke: "#9333ea",
+             desc: "One front door for all APIs. It checks login, blocks too many requests (rate limiting) and sends each request to the right service.",
+             ex: "Kong, AWS API Gateway, NGINX" },
+  lb:      { name: "Load Balancer",  icon: "⚖️", fill: "#fef3c7", stroke: "#d97706",
+             desc: "Spreads the traffic over many servers, so no single server gets too busy. If one server stops, it sends traffic to the others.",
+             ex: "NGINX, HAProxy, AWS Elastic Load Balancer" },
+  server:  { name: "App Server",     icon: "🖥️", fill: "#dbeafe", stroke: "#2563eb",
+             desc: "Runs the main code (business logic). It reads and writes data and sends the answer back to the user.",
+             ex: "Node.js, Django (Python), Spring Boot (Java)" },
+  cache:   { name: "Cache",          icon: "⚡", fill: "#fee2e2", stroke: "#dc2626",
+             desc: "A very fast memory store. It keeps popular data, so we do not ask the database again and again.",
+             ex: "Redis, Memcached" },
+  db:      { name: "Database",       icon: "🗄️", fill: "#dcfce7", stroke: "#16a34a",
+             desc: "Stores data safely for a long time (on disk). SQL databases use tables; NoSQL databases are easier to spread over many machines.",
+             ex: "PostgreSQL, MySQL, MongoDB, Cassandra" },
+  queue:   { name: "Message Queue",  icon: "📨", fill: "#ffedd5", stroke: "#ea580c",
+             desc: "A waiting line for jobs. One part puts a message in, another part takes it out later. Good for slow work, so the user does not wait.",
+             ex: "Kafka, RabbitMQ, Amazon SQS" },
+  worker:  { name: "Worker",         icon: "⚙️", fill: "#e2e8f0", stroke: "#475569",
+             desc: "A background program. It takes jobs from the queue and does slow work, like sending emails or changing video size.",
+             ex: "Celery, Sidekiq, AWS Lambda" },
+  storage: { name: "Object Storage", icon: "📦", fill: "#cffafe", stroke: "#0891b2",
+             desc: "Stores big files like photos, videos and backups.",
+             ex: "Amazon S3, Google Cloud Storage, Azure Blob" },
+  note:    { name: "Note",           icon: "📝", fill: "#fef9c3", stroke: "#ca8a04",
+             desc: "A sticky note. Write any comment on your diagram.",
+             ex: "-" }
+};
+
+/* ================= 2. App state ================= */
+let state = { name: "My System Design", nodes: [], edges: [] };
+let sel = null;                 // { kind: "node" | "edge", id }
+let view = { x: 40, y: 40, s: 1 };
+let drag = null;
+let connectMode = false, connectFrom = null;
+let undoStack = [], redoStack = [];
+let lastCheck = null;           // result of "Check design"
+let lastDown = { id: null, t: 0 };
+let idCounter = 1;
+
+const $ = id => document.getElementById(id);
+const svg = $("board"), world = $("world"), nodesG = $("nodesG"), edgesG = $("edgesG"), ghost = $("ghost");
+const SVGNS = "http://www.w3.org/2000/svg";
+const STORE_KEY = "systemDesignBoard.v1";
+
+function newId(p) { return p + (Date.now().toString(36)) + (idCounter++); }
+function getNode(id) { return state.nodes.find(n => n.id === id); }
+function getEdge(id) { return state.edges.find(e => e.id === id); }
+function snapshot() { return JSON.stringify(state); }
+function setStatus(html) { $("status").innerHTML = html; }
+
+/* ----- undo / redo ----- */
+function commit(before) {
+  undoStack.push(before);
+  if (undoStack.length > 100) undoStack.shift();
+  redoStack = [];
+  lastCheck = null;
+  persist();
+  refreshButtons();
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  state = JSON.parse(undoStack.pop());
+  afterLoad("Undo done.");
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  state = JSON.parse(redoStack.pop());
+  afterLoad("Redo done.");
+}
+function afterLoad(msg) {
+  if (sel && !(sel.kind === "node" ? getNode(sel.id) : getEdge(sel.id))) sel = null;
+  $("designName").value = state.name || "My System Design";
+  lastCheck = null;
+  persist(); render(); refreshButtons();
+  if (msg) setStatus(msg);
+}
+function persist() {
+  try { localStorage.setItem(STORE_KEY, snapshot()); } catch (e) { /* storage may be blocked; ignore */ }
+}
+
+/* ================= 3. Geometry ================= */
+function wrapText(text, maxChars) {
+  const words = String(text || "").split(/\s+/).filter(Boolean);
+  const lines = []; let cur = "";
+  for (const w of words) {
+    if (!cur) cur = w;
+    else if ((cur + " " + w).length <= maxChars) cur += " " + w;
+    else { lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [""];
+}
+function nodeSize(n) {
+  const isNote = n.type === "note";
+  const lines = wrapText(n.label, isNote ? 34 : 22);
+  const longest = Math.max(...lines.map(l => l.length));
+  const w = Math.max(isNote ? 170 : 150, Math.round((isNote ? 24 : 62) + longest * (isNote ? 7.4 : 8.2)) + (n.type === "queue" ? 30 : 0));
+  let h = Math.max(58, 22 + lines.length * 17 + (isNote ? 6 : 16));
+  if (n.type === "db") h += 14;
+  return { w, h, lines };
+}
+function center(n) { const s = nodeSize(n); return { x: n.x + s.w / 2, y: n.y + s.h / 2 }; }
+// point where the line from the node center toward (px,py) leaves the box
+function borderPoint(n, px, py) {
+  const s = nodeSize(n), c = center(n);
+  const dx = px - c.x, dy = py - c.y;
+  if (dx === 0 && dy === 0) return c;
+  const k = 1 / Math.max(Math.abs(dx) / (s.w / 2), Math.abs(dy) / (s.h / 2));
+  return { x: c.x + dx * k, y: c.y + dy * k };
+}
+function toWorld(ev) {
+  const r = svg.getBoundingClientRect();
+  return { x: (ev.clientX - r.left - view.x) / view.s, y: (ev.clientY - r.top - view.y) / view.s };
+}
+function toScreen(x, y) { return { x: view.x + x * view.s, y: view.y + y * view.s }; }
+
+/* ================= 4. Drawing ================= */
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function applyView() {
+  world.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.s})`);
+  svg.style.backgroundSize = `${20 * view.s}px ${20 * view.s}px`;
+  svg.style.backgroundPosition = `${view.x}px ${view.y}px`;
+  $("zoomVal").textContent = Math.round(view.s * 100) + "%";
+}
+
+function render() {
+  edgesG.textContent = ""; nodesG.textContent = "";
+
+  // ---- arrows ----
+  for (const e of state.edges) {
+    const a = getNode(e.from), b = getNode(e.to);
+    if (!a || !b) continue;
+    const ca = center(a), cb = center(b);
+    const p1 = borderPoint(a, cb.x, cb.y), p2 = borderPoint(b, ca.x, ca.y);
+    const g = el("g", { "data-edge": e.id, class: sel && sel.kind === "edge" && sel.id === e.id ? "sel" : "" }, edgesG);
+    el("line", { class: "hit", x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, stroke: "transparent", "stroke-width": 16 }, g);
+    const line = el("line", { class: "line", x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, stroke: "#334155", "stroke-width": 2,
+      "marker-end": "url(#arrow)" }, g);
+    if (e.both) line.setAttribute("marker-start", "url(#arrow)");
+    if (e.dashed) line.setAttribute("stroke-dasharray", "7 5");
+    if (e.label) {
+      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      const tw = e.label.length * 6.4 + 12;
+      el("rect", { x: mx - tw / 2, y: my - 10, width: tw, height: 20, rx: 5, fill: "#ffffff", stroke: "#cbd5e1" }, g);
+      const t = el("text", { x: mx, y: my + 4, "text-anchor": "middle", "font-size": 12, fill: "#334155" }, g);
+      t.textContent = e.label;
+    }
+  }
+
+  // ---- boxes ----
+  for (const n of state.nodes) {
+    const T = TYPES[n.type] || TYPES.server;
+    const { w, h, lines } = nodeSize(n);
+    let cls = "";
+    if (sel && sel.kind === "node" && sel.id === n.id) cls += " sel";
+    if (connectFrom === n.id) cls += " from";
+    const g = el("g", { "data-node": n.id, transform: `translate(${n.x} ${n.y})`, class: cls.trim() }, nodesG);
+    const common = { class: "shape", fill: T.fill, stroke: T.stroke, "stroke-width": 2 };
+
+    if (n.type === "db") {               // cylinder
+      el("path", Object.assign({ d: `M0 10 L0 ${h - 10} A ${w / 2} 10 0 0 0 ${w} ${h - 10} L${w} 10 Z` }, common), g);
+      el("ellipse", Object.assign({ cx: w / 2, cy: 10, rx: w / 2, ry: 10 }, common), g);
+    } else if (n.type === "note") {      // sticky note with folded corner
+      el("path", Object.assign({ d: `M0 0 H${w - 14} L${w} 14 V${h} H0 Z` }, common), g);
+      el("path", { d: `M${w - 14} 0 V14 H${w}`, fill: "none", stroke: T.stroke, "stroke-width": 1.5 }, g);
+    } else if (n.type === "queue") {     // box with "slots"
+      el("rect", Object.assign({ width: w, height: h, rx: 8 }, common), g);
+      for (let i = 1; i <= 3; i++) el("line", { x1: w - 8 * i - 4, y1: 8, x2: w - 8 * i - 4, y2: h - 8, stroke: T.stroke, "stroke-width": 1.2, opacity: .6 }, g);
+    } else {
+      el("rect", Object.assign({ width: w, height: h, rx: n.type === "client" ? 20 : 10 }, common), g);
+    }
+
+    const yTop = n.type === "db" ? 12 : 0;
+    const innerH = h - yTop;
+    if (n.type === "note") {
+      lines.forEach((ln, i) => {
+        const t = el("text", { x: 12, y: (h - lines.length * 17) / 2 + 13 + i * 17, "font-size": 13, fill: "#422006" }, g);
+        t.textContent = ln;
+      });
+    } else {
+      const ic = el("text", { x: 12, y: yTop + innerH / 2 + 7, "font-size": 20 }, g);
+      ic.textContent = T.icon;
+      const blockH = lines.length * 17 + 14;
+      const y0 = yTop + (innerH - blockH) / 2 + 13;
+      lines.forEach((ln, i) => {
+        const t = el("text", { x: 44, y: y0 + i * 17, "font-size": 14, "font-weight": 600, fill: "#0f172a" }, g);
+        t.textContent = ln;
+      });
+      const tt = el("text", { x: 44, y: y0 + lines.length * 17 + 1, "font-size": 11, fill: T.stroke }, g);
+      tt.textContent = T.name;
+    }
+    el("circle", { class: "port", "data-port": n.id, cx: w, cy: h / 2, r: 7, fill: "#ffffff", stroke: "#2563eb", "stroke-width": 2.5 }, g);
+  }
+
+  $("emptyHint").style.display = state.nodes.length ? "none" : "grid";
+  $("counts").textContent = `${state.nodes.length} components · ${state.edges.length} connections`;
+  renderSide();
+}
+
+/* ================= 5. Right-side panel ================= */
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function renderSide() {
+  const side = $("side");
+  let html = "";
+  if (sel && sel.kind === "node" && getNode(sel.id)) {
+    const n = getNode(sel.id), T = TYPES[n.type];
+    const ins = state.edges.filter(e => e.to === n.id).length, outs = state.edges.filter(e => e.from === n.id).length;
+    html += `<h2>Selected box</h2><div class="card">
+      <div style="font-size:16px;font-weight:600">${T.icon} ${esc(T.name)}</div>
+      <label>Name on the box</label><input id="selLabel" type="text" value="${esc(n.label)}">
+      <p>${esc(T.desc)}</p>
+      ${T.ex !== "-" ? `<p class="muted"><b>Real examples:</b> ${esc(T.ex)}</p>` : ""}
+      <p class="muted">Arrows in: ${ins} · Arrows out: ${outs}</p>
+      <div class="row"><button id="selDup">📄 Copy</button><button id="selConnect">🔗 Connect from here</button><button id="selDel">🗑 Delete</button></div>
+    </div>`;
+  } else if (sel && sel.kind === "edge" && getEdge(sel.id)) {
+    const e = getEdge(sel.id), a = getNode(e.from), b = getNode(e.to);
+    html += `<h2>Selected arrow</h2><div class="card">
+      <div><b>${esc(a.label)}</b> → <b>${esc(b.label)}</b></div>
+      <label>Text on the arrow (for example "HTTPS" or "read")</label><input id="selLabel" type="text" value="${esc(e.label || "")}">
+      <div class="row">
+        <button id="edgeDash">${e.dashed ? "━ Make solid" : "┄ Make dashed (async)"}</button>
+        <button id="edgeBoth">${e.both ? "→ One way" : "↔ Two ways"}</button>
+        <button id="edgeFlip">⇄ Flip direction</button>
+        <button id="selDel">🗑 Delete</button>
+      </div>
+      <p class="muted">Tip: a dashed arrow means "send and do not wait" (asynchronous), for example through a queue.</p>
+    </div>`;
+  } else {
+    const counts = {};
+    state.nodes.forEach(n => counts[n.type] = (counts[n.type] || 0) + 1);
+    html += `<h2>Your design</h2><div class="card">
+      <div><span class="stat">📦 ${state.nodes.length} boxes</span><span class="stat">➡ ${state.edges.length} arrows</span></div>
+      <div style="margin-top:6px">${Object.keys(counts).map(k => `<span class="stat">${TYPES[k].icon} ${esc(TYPES[k].name)}: ${counts[k]}</span>`).join("") || '<span class="muted">No boxes yet.</span>'}</div>
+      <p class="muted">Click a box or an arrow to see more about it.</p>
+    </div>`;
+  }
+
+  if (lastCheck) {
+    html += `<h2>Design check</h2><div class="card">
+      <div><span class="score" style="color:${lastCheck.score >= 80 ? "#16a34a" : lastCheck.score >= 50 ? "#d97706" : "#dc2626"}">${lastCheck.score}</span> / 100</div>
+      ${lastCheck.items.map(i => `<div class="issue ${i.kind}">${i.kind === "warn" ? "❌" : i.kind === "tip" ? "💡" : "✅"} ${esc(i.text)}</div>`).join("")}
+    </div>`;
+  } else {
+    html += `<h2>Design check</h2><div class="card muted">Press <b>✅ Check design</b> at the top. The app will read your diagram and give simple tips.</div>`;
+  }
+  side.innerHTML = html;
+  wireSide();
+}
+
+function wireSide() {
+  const lab = $("selLabel");
+  if (lab) {
+    let before = null;
+    lab.addEventListener("focus", () => before = snapshot());
+    lab.addEventListener("input", () => {
+      const item = sel.kind === "node" ? getNode(sel.id) : getEdge(sel.id);
+      item.label = lab.value;
+      renderBoardOnly();
+    });
+    lab.addEventListener("change", () => { if (before) { commit(before); before = snapshot(); } });
+    lab.addEventListener("keydown", ev => { if (ev.key === "Enter") lab.blur(); });
+  }
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  on("selDel", deleteSelected);
+  on("selDup", duplicateSelected);
+  on("selConnect", () => { setConnect(true); connectFrom = sel.id; render(); setStatus("Connect mode: now click the <b>second</b> box."); });
+  on("edgeDash", () => editEdge(e => e.dashed = !e.dashed));
+  on("edgeBoth", () => editEdge(e => e.both = !e.both));
+  on("edgeFlip", () => editEdge(e => { const t = e.from; e.from = e.to; e.to = t; }));
+}
+function editEdge(fn) { const b = snapshot(); fn(getEdge(sel.id)); commit(b); render(); }
+// redraw the board but keep the side panel (so the text box keeps focus)
+function renderBoardOnly() { const keep = renderSide; renderSide = () => {}; render(); renderSide = keep; }
+
+/* ================= 6. Actions ================= */
+function addNode(type, x, y, label) {
+  const b = snapshot();
+  const n = { id: newId("n"), type, label: label || TYPES[type].name, x: Math.round(x / 10) * 10, y: Math.round(y / 10) * 10 };
+  if (type === "note") n.label = label || "Write your note here";
+  state.nodes.push(n);
+  sel = { kind: "node", id: n.id };
+  commit(b); render();
+  setStatus(`Added <b>${esc(TYPES[type].name)}</b>. Double-click it to change the name.`);
+  return n;
+}
+function addEdge(from, to) {
+  if (from === to) { setStatus("A box cannot point to itself."); return false; }
+  if (state.edges.some(e => e.from === from && e.to === to)) { setStatus("These two boxes are already connected."); return false; }
+  const b = snapshot();
+  const e = { id: newId("e"), from, to, label: "" };
+  state.edges.push(e);
+  sel = { kind: "edge", id: e.id };
+  commit(b); render();
+  setStatus(`Connected <b>${esc(getNode(from).label)}</b> → <b>${esc(getNode(to).label)}</b>. Double-click the arrow to add text.`);
+  return true;
+}
+function deleteSelected() {
+  if (!sel) { setStatus("First click a box or an arrow, then delete."); return; }
+  const b = snapshot();
+  if (sel.kind === "node") {
+    state.nodes = state.nodes.filter(n => n.id !== sel.id);
+    state.edges = state.edges.filter(e => e.from !== sel.id && e.to !== sel.id);
+  } else {
+    state.edges = state.edges.filter(e => e.id !== sel.id);
+  }
+  sel = null; commit(b); render(); setStatus("Deleted.");
+}
+function duplicateSelected() {
+  if (!sel || sel.kind !== "node") return;
+  const n = getNode(sel.id);
+  addNode(n.type, n.x + 30, n.y + 30, n.label);
+}
+function setConnect(on) {
+  connectMode = on; connectFrom = null;
+  $("btnConnect").classList.toggle("on", on);
+  svg.classList.toggle("connect", on);
+  setStatus(on ? "Connect mode: click the <b>first</b> box (the one that sends)." : "Ready.");
+  render();
+}
+function handleConnectClick(id) {
+  if (!connectFrom) { connectFrom = id; render(); setStatus("Now click the <b>second</b> box (the one that receives)."); return; }
+  const from = connectFrom; connectFrom = null;
+  addEdge(from, id);
+  setStatus(svg.classList.contains("connect") ? "Connected. Click another <b>first</b> box, or press Esc to stop." : "Ready.");
+}
+function refreshButtons() {
+  $("btnUndo").disabled = !undoStack.length;
+  $("btnRedo").disabled = !redoStack.length;
+}
+
+/* ----- inline text editor (double-click) ----- */
+function openEditor(kind, id) {
+  const ed = $("editor");
+  let pos, value;
+  if (kind === "node") {
+    const n = getNode(id), s = nodeSize(n);
+    pos = toScreen(n.x, n.y + s.h / 2); value = n.label;
+    ed.style.width = Math.max(170, s.w * view.s) + "px";
+  } else {
+    const e = getEdge(id), a = center(getNode(e.from)), b = center(getNode(e.to));
+    const m = toScreen((a.x + b.x) / 2, (a.y + b.y) / 2);
+    pos = { x: m.x - 90, y: m.y }; value = e.label || "";
+    ed.style.width = "180px";
+  }
+  ed.style.left = pos.x + "px"; ed.style.top = (pos.y - 16) + "px";
+  ed.value = value; ed.style.display = "block";
+  ed.dataset.kind = kind; ed.dataset.id = id;
+  ed.focus(); ed.select();
+  lastDown = { id: null, t: 0 };
+  setStatus("Type the new name and press <b>Enter</b>.");
+}
+function closeEditor(save) {
+  const ed = $("editor");
+  if (ed.style.display !== "block") return;
+  ed.style.display = "none";
+  ed.blur();
+  if (!save) { setStatus("Ready."); return; }
+  const item = ed.dataset.kind === "node" ? getNode(ed.dataset.id) : getEdge(ed.dataset.id);
+  if (!item) return;
+  const v = ed.value.trim();
+  if (ed.dataset.kind === "node" && !v) return;   // a box always needs a name
+  if (v === (item.label || "")) return;
+  const b = snapshot(); item.label = v; commit(b); render();
+  setStatus("Name changed.");
+}
+$("editor").addEventListener("keydown", ev => {
+  if (ev.key === "Enter") closeEditor(true);
+  if (ev.key === "Escape") closeEditor(false);
+  ev.stopPropagation();
+});
+$("editor").addEventListener("blur", () => closeEditor(true));
+
+/* ================= 7. Mouse on the board ================= */
+svg.addEventListener("pointerdown", ev => {
+  if (ev.button !== 0) return;
+  closeEditor(true);
+  const p = toWorld(ev);
+  const port = ev.target.closest(".port");
+  const nodeEl = ev.target.closest("[data-node]");
+  const edgeEl = ev.target.closest("[data-edge]");
+  const now = Date.now();
+  const hitId = nodeEl ? nodeEl.dataset.node : edgeEl ? edgeEl.dataset.edge : null;
+  const isDouble = hitId && lastDown.id === hitId && now - lastDown.t < 400;
+  lastDown = { id: hitId, t: now };
+
+  if (port && !connectMode) {
+    drag = { kind: "link", from: port.dataset.port };
+    const c = borderPoint(getNode(drag.from), p.x, p.y);
+    ghost.setAttribute("x1", c.x); ghost.setAttribute("y1", c.y);
+    ghost.setAttribute("x2", p.x); ghost.setAttribute("y2", p.y);
+    ghost.setAttribute("visibility", "visible");
+    setStatus("Now let go of the mouse on the box you want to join.");
+  } else if (nodeEl) {
+    const id = nodeEl.dataset.node;
+    if (connectMode) { handleConnectClick(id); return; }
+    if (isDouble) { ev.preventDefault(); openEditor("node", id); return; }
+    sel = { kind: "node", id };
+    const n = getNode(id);
+    drag = { kind: "move", id, dx: p.x - n.x, dy: p.y - n.y, before: snapshot(), moved: false };
+    render();
+  } else if (edgeEl) {
+    if (isDouble) { ev.preventDefault(); openEditor("edge", edgeEl.dataset.edge); return; }
+    sel = { kind: "edge", id: edgeEl.dataset.edge };
+    render();
+    return;
+  } else {
+    if (sel) { sel = null; render(); }
+    drag = { kind: "pan", sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
+    svg.classList.add("panning");
+  }
+  svg.setPointerCapture(ev.pointerId);
+});
+
+svg.addEventListener("pointermove", ev => {
+  if (!drag) return;
+  const p = toWorld(ev);
+  if (drag.kind === "move") {
+    const n = getNode(drag.id);
+    const nx = Math.round((p.x - drag.dx) / 10) * 10, ny = Math.round((p.y - drag.dy) / 10) * 10;
+    if (nx !== n.x || ny !== n.y) { n.x = nx; n.y = ny; drag.moved = true; renderBoardOnly(); }
+  } else if (drag.kind === "link") {
+    const c = borderPoint(getNode(drag.from), p.x, p.y);
+    ghost.setAttribute("x1", c.x); ghost.setAttribute("y1", c.y);
+    ghost.setAttribute("x2", p.x); ghost.setAttribute("y2", p.y);
+  } else if (drag.kind === "pan") {
+    view.x = drag.vx + ev.clientX - drag.sx;
+    view.y = drag.vy + ev.clientY - drag.sy;
+    applyView();
+  }
+});
+
+function endDrag(ev) {
+  if (!drag) return;
+  const d = drag; drag = null;
+  svg.classList.remove("panning");
+  if (d.kind === "move" && d.moved) { commit(d.before); render(); }
+  if (d.kind === "link") {
+    ghost.setAttribute("visibility", "hidden");
+    const target = document.elementFromPoint(ev.clientX, ev.clientY);
+    const nodeEl = target && target.closest && target.closest("[data-node]");
+    if (nodeEl && nodeEl.dataset.node !== d.from) addEdge(d.from, nodeEl.dataset.node);
+    else setStatus("Not connected. Let go of the mouse on top of another box.");
+  }
+}
+svg.addEventListener("pointerup", endDrag);
+svg.addEventListener("pointercancel", endDrag);
+
+svg.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  const r = svg.getBoundingClientRect();
+  zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.exp(-ev.deltaY * 0.0015));
+}, { passive: false });
+
+function zoomAt(mx, my, factor) {
+  const s = Math.min(2.5, Math.max(0.25, view.s * factor));
+  const k = s / view.s;
+  view.x = mx - (mx - view.x) * k;
+  view.y = my - (my - view.y) * k;
+  view.s = s;
+  applyView();
+}
+function fitView() {
+  if (!state.nodes.length) { view = { x: 40, y: 40, s: 1 }; applyView(); return; }
+  const b = bounds(), r = svg.getBoundingClientRect();
+  const s = Math.min(1.4, Math.max(0.25, Math.min((r.width - 80) / b.w, (r.height - 80) / b.h)));
+  view.s = s;
+  view.x = (r.width - b.w * s) / 2 - b.x * s;
+  view.y = (r.height - b.h * s) / 2 - b.y * s;
+  applyView();
+}
+function bounds() {
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const n of state.nodes) {
+    const s = nodeSize(n);
+    x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y);
+    x2 = Math.max(x2, n.x + s.w); y2 = Math.max(y2, n.y + s.h);
+  }
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+}
+$("zoomIn").onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.2); };
+$("zoomOut").onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / 1.2); };
+$("zoomFit").onclick = fitView;
+
+/* ================= 8. Palette (left side) ================= */
+function buildPalette() {
+  const list = $("paletteList");
+  for (const key in TYPES) {
+    const T = TYPES[key];
+    const d = document.createElement("div");
+    d.className = "pitem"; d.draggable = true; d.dataset.type = key;
+    d.title = T.desc;
+    d.innerHTML = `<span class="ic" style="background:${T.fill};border-color:${T.stroke}">${T.icon}</span>${esc(T.name)}`;
+    d.addEventListener("dragstart", ev => { ev.dataTransfer.setData("text/plain", key); ev.dataTransfer.effectAllowed = "copy"; });
+    d.addEventListener("click", () => {
+      const r = svg.getBoundingClientRect();
+      const k = state.nodes.length % 6;
+      const x = (r.width / 2 - view.x) / view.s - 75 + k * 20, y = (r.height / 2 - view.y) / view.s - 30 + k * 20;
+      addNode(key, x, y);
+    });
+    list.appendChild(d);
+  }
+}
+svg.addEventListener("dragover", ev => { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; });
+svg.addEventListener("drop", ev => {
+  ev.preventDefault();
+  const type = ev.dataTransfer.getData("text/plain");
+  if (!TYPES[type]) return;
+  const p = toWorld(ev);
+  addNode(type, p.x - 75, p.y - 30);
+});
+
+/* ================= 9. Templates ================= */
+function T(name, nodes, edges) {
+  const out = { name, nodes: [], edges: [] };
+  for (const [id, type, x, y, label] of nodes) out.nodes.push({ id, type, x, y, label });
+  edges.forEach(([from, to, label, opt], i) => {
+    const e = { id: "e" + i, from, to, label: label || "" };
+    if (opt && opt.includes("dash")) e.dashed = true;
+    if (opt && opt.includes("both")) e.both = true;
+    out.edges.push(e);
+  });
+  return out;
+}
+const TEMPLATES = {
+  url: () => T("URL Shortener (like bit.ly)", [
+    ["c",  "client", 0,   220, "Users"],
+    ["lb", "lb",     250, 220, "Load Balancer"],
+    ["s1", "server", 500, 120, "Web Server 1"],
+    ["s2", "server", 500, 320, "Web Server 2"],
+    ["kg", "server", 800, 0,   "Key Generator Service"],
+    ["ca", "cache",  800, 200, "Redis Cache"],
+    ["db", "db",     800, 340, "URL Database"],
+    ["nt", "note",   0,   400, "Write: long URL gives a short code. Read: short code opens the long URL. Reads are about 100 times more than writes, so we use a cache."]
+  ], [
+    ["c", "lb", "HTTPS"], ["lb", "s1"], ["lb", "s2"],
+    ["s1", "kg", "get new key"], ["s1", "ca", "find code"], ["s2", "ca", "find code"],
+    ["s1", "db", "save / cache miss"], ["s2", "db", "cache miss"]
+  ]),
+  chat: () => T("Chat App (like WhatsApp)", [
+    ["a",  "client", 0,    100, "User A"],
+    ["b",  "client", 0,    320, "User B"],
+    ["lb", "lb",     240,  210, "Load Balancer"],
+    ["s1", "server", 480,  100, "Chat Server 1 (WebSocket)"],
+    ["s2", "server", 480,  320, "Chat Server 2 (WebSocket)"],
+    ["pr", "cache",  820,  0,   "Who is online (Redis)"],
+    ["q",  "queue",  820,  210, "Message Queue (Kafka)"],
+    ["db", "db",     1120, 110, "Messages DB (Cassandra)"],
+    ["w",  "worker", 1120, 320, "Push Notification Worker"],
+    ["fs", "storage",820,  420, "Photos and Files"]
+  ], [
+    ["a", "lb", "WebSocket", "both"], ["b", "lb", "WebSocket", "both"],
+    ["lb", "s1"], ["lb", "s2"],
+    ["s1", "pr", "online?"],
+    ["s1", "q", "new message"], ["s2", "q", "new message"],
+    ["q", "db", "save", "dash"], ["q", "w", "notify", "dash"], ["s2", "fs", "upload photo"]
+  ]),
+  video: () => T("Video Platform", [
+    ["c",  "client",  0,    220, "Viewer / Uploader"],
+    ["cdn","cdn",     260,  60,  "CDN"],
+    ["gw", "gateway", 260,  330, "API Gateway"],
+    ["up", "server",  520,  250, "Upload Service"],
+    ["mt", "server",  520,  430, "Video Info Service"],
+    ["raw","storage", 800,  140, "Raw Videos"],
+    ["q",  "queue",   800,  290, "Encode Jobs"],
+    ["w",  "worker",  1080, 290, "Video Encoder"],
+    ["out","storage", 1080, 60,  "Ready Videos (360p/720p)"],
+    ["db", "db",      800,  430, "Video Info DB"]
+  ], [
+    ["c", "cdn", "watch"], ["cdn", "out", "get if not cached"],
+    ["c", "gw", "upload / search"], ["gw", "up"], ["gw", "mt"],
+    ["up", "raw", "save file"], ["up", "q", "new job", "dash"],
+    ["q", "w", "take job", "dash"], ["w", "raw", "read"], ["w", "out", "save"],
+    ["w", "db", "mark ready"], ["mt", "db"]
+  ])
+};
+$("templateSel").addEventListener("change", ev => {
+  const key = ev.target.value; ev.target.value = "";
+  if (!key) return;
+  if (state.nodes.length && !confirm("Load the template? Your current board will be replaced. (You can press Undo to get it back.)")) return;
+  const b = snapshot();
+  state = TEMPLATES[key]();
+  sel = null; setConnect(false);
+  commit(b); afterLoad(`Loaded template: <b>${esc(state.name)}</b>. Press ✅ Check design to see the tips.`);
+  fitView();
+});
+
+/* ================= 10. Check design (simple rule engine) ================= */
+function checkDesign() {
+  const items = [];
+  const real = state.nodes.filter(n => n.type !== "note");
+  const count = t => real.filter(n => n.type === t).length;
+  const has = t => count(t) > 0;
+  const typeOf = id => (getNode(id) || {}).type;
+  let penalty = 0;
+  const warn = (t, p = 15) => { items.push({ kind: "warn", text: t }); penalty += p; };
+  const tip  = (t, p = 6)  => { items.push({ kind: "tip",  text: t }); penalty += p; };
+  const good = t => items.push({ kind: "good", text: t });
+
+  if (!real.length) return { score: 0, items: [{ kind: "warn", text: "The board is empty. Add some components first." }] };
+
+  // 1. boxes with no arrows
+  const lonely = real.filter(n => !state.edges.some(e => e.from === n.id || e.to === n.id));
+  if (lonely.length) warn(`Not connected: ${lonely.map(n => n.label).join(", ")}. Every box should have at least one arrow.`, 8 * Math.min(lonely.length, 3));
+  else if (real.length > 1) good("Every box is connected.");
+
+  // 2. client must not talk to the database directly
+  const direct = state.edges.filter(e => {
+    const a = typeOf(e.from), b = typeOf(e.to);
+    return (a === "client" && (b === "db" || b === "cache")) || (b === "client" && (a === "db" || a === "cache"));
+  });
+  if (direct.length) warn("A Client talks to the database or cache directly. This is not safe. Put an App Server in the middle.");
+
+  // 3. servers and load balancer
+  const servers = count("server");
+  if (servers >= 2 && !has("lb") && !has("gateway")) warn("You have many App Servers but no Load Balancer. Who decides which server gets the request?");
+  if (servers === 1) tip("Only one App Server. If it stops, the whole system stops (single point of failure). Add a second server and a Load Balancer.");
+  if (servers >= 2 && (has("lb") || has("gateway"))) good("Many servers behind a Load Balancer: the system can grow (horizontal scaling).");
+  if (!servers && has("db")) tip("There is a database but no App Server. Who runs the main code?");
+
+  // 4. storage
+  if (has("db")) {
+    if (!has("cache")) tip("No Cache. Popular data is read again and again from the database. Add a Cache (like Redis) to make reads faster.");
+    else good("Cache is used: fast reads and less load on the database.");
+  }
+  if (!has("db") && !has("storage")) tip("No Database or Storage. Where is the data saved?");
+  if (count("db") === 1 && real.length >= 8) tip("Only one Database for a big system. Think about a copy (replica) for backup and for more reads.");
+
+  // 5. queue and workers
+  if (has("queue")) {
+    const qIds = real.filter(n => n.type === "queue").map(n => n.id);
+    const readers = state.edges.filter(e => qIds.includes(e.from)).length;
+    if (!readers) warn("The Message Queue has no reader. Add a Worker with an arrow from the queue to the worker.", 10);
+    else good("Message Queue is used: slow work happens in the background.");
+  }
+  if (has("worker") && !has("queue") && count("worker") >= 1 && real.length >= 5) tip("Workers usually take jobs from a Message Queue. Think about adding one.", 4);
+
+  // 6. big files
+  if (has("storage") && !has("cdn") && has("client")) tip("You store big files. A CDN would send them to users faster.", 4);
+
+  // 7. text on arrows
+  const unnamed = state.edges.filter(e => !e.label).length;
+  if (state.edges.length >= 3 && unnamed / state.edges.length > 0.7) tip("Most arrows have no text. Double-click an arrow and write what it does (for example \"read\" or \"HTTPS\").", 4);
+
+  if (!items.some(i => i.kind !== "good")) good("Great! No problems found.");
+  // show problems first
+  items.sort((a, b) => ({ warn: 0, tip: 1, good: 2 }[a.kind] - { warn: 0, tip: 1, good: 2 }[b.kind]));
+  return { score: Math.max(0, 100 - penalty), items };
+}
+$("btnCheck").onclick = () => {
+  lastCheck = checkDesign();
+  sel = null; render();
+  setStatus(`Design check done. Score: <b>${lastCheck.score} / 100</b>. Read the tips on the right.`);
+};
+
+/* ================= 11. Save / open / picture ================= */
+function fileBase() {
+  return (state.name || "system-design").trim().replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "").toLowerCase() || "system_design";
+}
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$("btnSaveJson").onclick = () => {
+  const data = { app: "System Design Board", version: 1, savedAt: new Date().toISOString(), name: state.name, nodes: state.nodes, edges: state.edges };
+  download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), fileBase() + ".json");
+  setStatus(`Saved <b>${fileBase()}.json</b> in your Downloads folder.`);
+};
+$("btnOpenJson").onclick = () => $("fileInput").click();
+$("fileInput").addEventListener("change", ev => {
+  const f = ev.target.files[0]; ev.target.value = "";
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (!Array.isArray(d.nodes) || !Array.isArray(d.edges)) throw new Error("no nodes/edges");
+      const nodes = d.nodes.filter(n => n && n.id && TYPES[n.type]).map(n => ({ id: String(n.id), type: n.type, label: String(n.label ?? TYPES[n.type].name), x: +n.x || 0, y: +n.y || 0 }));
+      const ids = new Set(nodes.map(n => n.id));
+      const edges = d.edges.filter(e => e && ids.has(String(e.from)) && ids.has(String(e.to)))
+        .map((e, i) => ({ id: String(e.id || "e" + i), from: String(e.from), to: String(e.to), label: String(e.label || ""), dashed: !!e.dashed, both: !!e.both }));
+      const b = snapshot();
+      state = { name: String(d.name || f.name.replace(/\.json$/i, "")), nodes, edges };
+      sel = null; commit(b); afterLoad(`Opened <b>${esc(f.name)}</b>: ${nodes.length} boxes, ${edges.length} arrows.`);
+      fitView();
+    } catch (err) {
+      alert("This file is not a System Design Board file.\n(" + err.message + ")");
+    }
+  };
+  r.readAsText(f);
+});
+
+function buildExportSvg() {
+  const b = bounds(), pad = 40, titleH = 44;
+  const x = b.x - pad, y = b.y - pad - titleH, w = b.w + pad * 2, h = b.h + pad * 2 + titleH;
+  const keepSel = sel, keepFrom = connectFrom;
+  sel = null; connectFrom = null; renderBoardOnly();      // draw without selection
+  const clone = world.cloneNode(true);
+  sel = keepSel; connectFrom = keepFrom; renderBoardOnly();
+  clone.removeAttribute("transform"); clone.removeAttribute("id");
+  clone.querySelectorAll(".port, .hit, #ghost").forEach(n => n.remove());
+  clone.querySelectorAll("[id]").forEach(n => n.removeAttribute("id"));
+  const title = `<text x="${x + pad}" y="${y + 34}" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#0f172a">${esc(state.name || "System Design")}</text>`;
+  return { w, h, text: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}">` +
+    `<defs>${$("defs").innerHTML}</defs><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>${title}` +
+    new XMLSerializer().serializeToString(clone) + `</svg>` };
+}
+function exportPng(callback) {
+  if (!state.nodes.length) { setStatus("The board is empty. Nothing to save."); return; }
+  const ex = buildExportSvg(), scale = 2;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(ex.w * scale); c.height = Math.ceil(ex.h * scale);
+    const ctx = c.getContext("2d");
+    ctx.scale(scale, scale); ctx.drawImage(img, 0, 0, ex.w, ex.h);
+    if (callback) { callback(c); return; }
+    c.toBlob(blob => { download(blob, fileBase() + ".png"); setStatus(`Saved picture <b>${fileBase()}.png</b> in your Downloads folder.`); }, "image/png");
+  };
+  img.onerror = () => alert("Sorry, the picture could not be made in this browser.");
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ex.text);
+}
+$("btnPng").onclick = () => exportPng();
+
+/* ================= 12. Other buttons and keys ================= */
+$("btnConnect").onclick = () => setConnect(!connectMode);
+$("btnDelete").onclick = deleteSelected;
+$("btnUndo").onclick = undo;
+$("btnRedo").onclick = redo;
+$("btnClear").onclick = () => {
+  if (!state.nodes.length) return;
+  if (!confirm("Remove everything from the board? (You can press Undo to get it back.)")) return;
+  const b = snapshot(); state.nodes = []; state.edges = []; sel = null; commit(b); render(); setStatus("Board cleared.");
+};
+$("btnHelp").onclick = () => $("help").style.display = "grid";
+$("helpClose").onclick = () => $("help").style.display = "none";
+$("help").onclick = ev => { if (ev.target.id === "help") $("help").style.display = "none"; };
+$("designName").addEventListener("change", ev => { const b = snapshot(); state.name = ev.target.value.trim() || "My System Design"; commit(b); });
+
+document.addEventListener("keydown", ev => {
+  const tag = (document.activeElement || {}).tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const ctrl = ev.ctrlKey || ev.metaKey;
+  if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); deleteSelected(); }
+  else if (ctrl && ev.key.toLowerCase() === "z" && !ev.shiftKey) { ev.preventDefault(); undo(); }
+  else if (ctrl && (ev.key.toLowerCase() === "y" || (ev.key.toLowerCase() === "z" && ev.shiftKey))) { ev.preventDefault(); redo(); }
+  else if (ctrl && ev.key.toLowerCase() === "d") { ev.preventDefault(); duplicateSelected(); }
+  else if (ev.key === "Escape") { $("help").style.display = "none"; if (connectMode) setConnect(false); else { sel = null; connectFrom = null; render(); } }
+});
+
+/* ================= 13. Start ================= */
+buildPalette();
+(function start() {
+  let loaded = false;
+  try {
+    const saved = localStorage.getItem(STORE_KEY);
+    if (saved) { const d = JSON.parse(saved); if (Array.isArray(d.nodes) && Array.isArray(d.edges)) { state = d; loaded = true; } }
+  } catch (e) { /* ignore */ }
+  if (!loaded) state = TEMPLATES.url();
+  $("designName").value = state.name;
+  applyView(); render(); refreshButtons();
+  requestAnimationFrame(fitView);
+  setStatus(loaded ? "Welcome back! Your last design was loaded." : "Welcome! This is a sample design (URL Shortener). Try ✅ Check design, or press ❓ Help.");
+})();
+
+// small hook used only for automatic testing
+window.__sdb = { get state() { return state; }, addNode, addEdge, deleteSelected, undo, redo, checkDesign, TEMPLATES, select: s => { sel = s; render(); }, exportPng, buildExportSvg };
+</script>
+</body>
+</html>
